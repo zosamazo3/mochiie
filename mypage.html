@@ -57,6 +57,9 @@ body{min-height:100vh;background:var(--y)}body.in{background:#fff}.bar{backgroun
 .ch{display:grid;gap:6px}.ch button{width:100%;text-align:left;display:flex;gap:16px;align-items:baseline;border:0;border-radius:14px;background:#eef4ec;padding:8px 16px;min-height:44px;font-weight:700;font-size:15.5px;line-height:1.6}.ch button:hover,.ch [aria-current]{background:var(--y)}.ch time{color:var(--ac);font-variant-numeric:tabular-nums}
 .us{background:#eef4ec;--pad:clamp(44px,5.4vw,76px)}.us ul{margin-top:22px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.us li a{display:block;height:100%;background:#fff;border-radius:22px;padding:20px 26px;text-decoration:none;line-height:1.7}.us li a:hover{background:var(--y)}.us b{display:block;font-size:21px;font-weight:900}.us .sp{margin-top:34px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px 30px}.us h3{font-size:20px;font-weight:900}
 @media(max-width:1000px){.vb{grid-template-columns:minmax(0,1fr)}}@media(max-width:860px){.lg-in,.us ul{grid-template-columns:minmax(0,1fr)}.lg-in>img{margin-top:14px}}
+/* 動画の横の目次。広い画面では、動画と同じ高さの中で動かす */
+.ch .gl{font-weight:900;font-size:17px;padding:4px 2px 0}.ch .gl:not(:first-child){padding-top:16px}@media(min-width:1001px){.vb{align-items:stretch}.cw{position:relative;min-height:100%}.cw .ch{position:absolute;inset:0;overflow:auto;align-content:start;padding-right:6px;scrollbar-width:thin}}
+
 /* ログイン後の中身 */
 #mvMem .mt{position:sticky;top:0;z-index:5;background:var(--y);padding:0 0 16px}.mt .w{display:flex;flex-wrap:wrap;gap:10px}.mt button{border:0;border-radius:30px;background:#fff;min-height:48px;padding:6px 24px;font-weight:700;font-size:16.5px;line-height:1.4}.mt button:hover{background:#eef4ec}.mt button[aria-current]{background:var(--ac);color:#fff}
 #mvMem section{--pad:clamp(38px,4.6vw,64px)}#mvMem h2{margin:0}#mvMem .ld{margin:12px 0 0;max-width:46em}.gy{background:#eef4ec}.nr{max-width:820px}
@@ -97,46 +100,56 @@ const MV={it:600000,te:new TextEncoder(),
 {
 const $=i=>document.getElementById(i),qa=(s,r=document)=>[...r.querySelectorAll(s)],msg=(t,ng)=>{$('mvMsg').textContent=t;$('mvMsg').classList.toggle('ng',!!ng)},NG=Symbol();
 const cur=(b,o)=>o?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current');
-let H,K,urls=[],busy=[];
+let H,K,urls=[],jobs=[],prog=[],PL={};
 const mem={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 $('mvSee').onclick=()=>{const p=$('mvPw'),s=p.type==='password';p.type=s?'text':'password';$('mvSee').textContent=s?'隠す':'表示'};
-/* IDとパスワードで鍵を確かめ、合っていれば中身を開く。動画は、開いたところから順に読み込む */
+const json=async f=>{const r=await fetch(f,{cache:'no-cache'});if(!r.ok)throw Error('load');return r.json()};
+const dec=(k,o)=>crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(o.iv)},k,MV.un(o.data||o.key)),raw_=r=>crypto.subtle.importKey('raw',r,'AES-GCM',false,['decrypt']),txt=b=>new TextDecoder().decode(b);
+/* IDとパスワードで member.json を開く。画面の中身とおまかせファイルは auto.json にあり、member.json の文章を鍵にして開く。
+   member.json の文章を変えたら、auto.json も作り直す。動画は、開いたところから順に読み込む */
 async function open_(id,pw){
-  const e=$('mvData');let h;if(e)h=JSON.parse(e.textContent);else{const r=await fetch('member.json',{cache:'no-cache'});if(!r.ok)throw Error('load');h=await r.json()}
-  const k=await MV.key(id,pw,MV.un(h.salt),h.it);let raw;for(const u of h.users){try{raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(u.iv)},k,MV.un(u.key));break}catch(x){}}
-  if(!raw)throw NG;H=h;K=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
-  return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(h.page.iv)},K,MV.un(h.page.data)))}
-async function movie(i){
-  if(busy[i]||urls[i])return;busy[i]=1;const my=H,l=$('mvL'+i),[p,b,re]=[l.children[0],l.children[1],l.children[2]],m=H.movies[i];l.hidden=false;re.hidden=true;b.hidden=false;p.textContent='動画を読み込んでいます';b.firstChild.style.width=0;
-  try{let d;const e=$('mvData'+i);if(e)d=MV.un(e.textContent.trim());else{d=new Uint8Array(m.size);let g=0;for(const f of m.parts){const r=await fetch(f);if(!r.ok)throw Error('load');const q=r.body.getReader();for(;;){const{done,value}=await q.read();if(done)break;if(H!==my)return;d.set(value,g);g+=value.length;b.firstChild.style.width=g/m.size*100+'%'}}}
-    const v=await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(m.iv)},K,d);if(H!==my)return;urls[i]=URL.createObjectURL(new Blob([v],{type:'video/mp4'}));$('mvV'+i).src=urls[i];l.hidden=true}
-  catch(x){if(H===my){p.textContent='動画を読み込めませんでした';b.hidden=true;re.hidden=false;re.onclick=()=>movie(i)}}
-  finally{busy[i]=0}}
-function show(p,top){qa('.pn').forEach(n=>{const on=n.id==='p-'+p;n.hidden=!on;if(on)qa('video',n).forEach(v=>movie(+v.id.slice(3)));else qa('video',n).forEach(v=>v.pause())});qa('.mt button').forEach(b=>cur(b,b.dataset.p===p));if(top){const y=$('mvMem').getBoundingClientRect().top+scrollY;if(scrollY>y)scrollTo(0,y)}}
+  const [h,a]=await Promise.all([json('member.json'),json('auto.json')]),k=await MV.key(id,pw,MV.un(h.salt),h.it);let raw;
+  for(const u of h.users){try{raw=await dec(k,u);break}catch(x){}}
+  if(!raw)throw NG;const K1=await raw_(raw),d=new DOMParser().parseFromString(txt(await dec(K1,h.page)),'text/html');raw=0;
+  for(const s of a.slots){try{const t=d.querySelector(s.q).textContent.replace(/\s+/g,''),b=await crypto.subtle.importKey('raw',MV.te.encode(t),'PBKDF2',false,['deriveKey']);
+    raw=await dec(await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:MV.un(a.salt),iterations:a.it},b,{name:'AES-GCM',length:256},false,['decrypt']),s);break}catch(x){}}
+  if(!raw)throw Error('auto');const c=JSON.parse(txt(await dec(await raw_(raw),a)));H=h;K=K1;return{c,d}}
+/* 動画を読み込み、鍵を開ける */
+function get(i){return jobs[i]||(jobs[i]=(async()=>{const my=H,m=H.movies[i],d=new Uint8Array(m.size);let g=0;prog[i]=0;
+  for(const f of m.parts){const r=await fetch(f);if(!r.ok)throw Error('load');const q=r.body.getReader();for(;;){const{done,value}=await q.read();if(done)break;if(H!==my)throw Error('out');d.set(value,g);g+=value.length;prog[i]=g/m.size;Object.values(PL).forEach(p=>p.bar())}}
+  const v=await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(m.iv)},K,d);if(H!==my)throw Error('out');return urls[i]=URL.createObjectURL(new Blob([v],{type:'video/mp4'}))})().catch(x=>{jobs[i]=0;throw x}))}
+/* 1つの再生画面で、いくつかの動画の使うところだけを続けて流す。S=[{i:動画の番号,from,to,head:目次の見出し,say:切り替わりの言葉,ch:[{t,n}]}] */
+function player(box,S){
+  const v=box.querySelector('video'),l=box.querySelector('.vl'),[p,b,re]=l.children,ul=box.querySelector('.ch'),wait=ms=>new Promise(r=>setTimeout(r,ms));let k=-1,tok=0,want=-1;
+  S.forEach((s,j)=>{if(s.head)ul.insertAdjacentHTML('beforeend','<li class="gl"></li>'),ul.lastChild.textContent=s.head;s.ch.forEach(c=>{const e=document.createElement('li'),x=document.createElement('button');x.type='button';x.textContent=c.n;x.onclick=()=>{go(j,c.t+.05,1);v.scrollIntoView({block:'nearest'})};c.b=x;e.append(x);ul.append(e)})});
+  const all=S.flatMap(s=>s.ch.map(c=>c.b)),mark=x=>{all.forEach(b=>cur(b,b===x));const w=ul.parentNode;if(x&&getComputedStyle(ul).position==='absolute'){const y=x.offsetTop;if(y<ul.scrollTop||y+x.offsetHeight>ul.scrollTop+ul.clientHeight)ul.scrollTop=y-60}};
+  async function go(j,t,play,say){const n=++tok,my=H,s=S[j];if(k===j){l.hidden=true;v.currentTime=t;if(play)v.play().catch(()=>{});return}
+    want=s.i;v.pause();l.hidden=false;re.hidden=true;p.textContent=say||'動画を読み込んでいます';b.hidden=!!urls[s.i];P.bar();
+    try{const[u]=await Promise.all([get(s.i),say?wait(2200):0]);if(H!==my||n!==tok)return;k=-1;await new Promise((ok,ng)=>{v.onloadedmetadata=ok;v.onerror=ng;v.src=u});if(n!==tok)return;k=j;v.currentTime=t;l.hidden=true;if(play)v.play().catch(()=>{});if(S[j+1])get(S[j+1].i).catch(()=>{})}
+    catch(x){if(H===my&&n===tok){p.textContent='動画を読み込めませんでした';b.hidden=true;re.hidden=false;re.onclick=()=>go(j,t,play)}}}
+  const next=()=>{if(k>=0&&S[k+1])go(k+1,S[k+1].from,1,S[k+1].say)};
+  v.addEventListener('timeupdate',()=>{if(k<0)return;const s=S[k],t=v.currentTime;if(t>=s.to-.1&&S[k+1]){next();return}if(t<s.from-.5){v.currentTime=s.from;return}const c=s.ch.filter(c=>c.t<=t+.02).pop();mark(c&&c.b)});v.addEventListener('ended',next);
+  const P={bar(){if(want>=0)b.firstChild.style.width=(prog[want]||0)*100+'%'},show(){if(k<0&&!v.src)go(0,S[0].from,0)},stop(){v.pause()},end(){tok++;v.pause();v.removeAttribute('src');v.load()}};return P}
+function show(p,top){qa('.pn').forEach(n=>n.hidden=n.id!=='p-'+p);Object.entries(PL).forEach(([i,x])=>i===p?x.show():x.stop());qa('.mt button').forEach(b=>cur(b,b.dataset.p===p));if(top){const y=$('mvMem').getBoundingClientRect().top+scrollY;if(scrollY>y)scrollTo(0,y)}}
 async function copy(b){const t=b.previousElementSibling.textContent;let ok=0;try{await navigator.clipboard.writeText(t);ok=1}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;top:0;opacity:0';document.body.append(a);a.select();try{ok=document.execCommand('copy')}catch(x){}a.remove();b.focus({preventScroll:true})}
   b.textContent=ok?'コピーしました':'選んで写してください';b.classList.toggle('ok',!!ok);clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent='コピー';b.classList.remove('ok')},2200)}
-function wire(){
-  const M=$('mvMem');
-  qa('[data-p]',M).forEach(b=>b.onclick=()=>show(b.dataset.p,1));qa('.cb',M).forEach(b=>b.onclick=()=>copy(b));
-  qa('.ch',M).forEach(u=>{const v=$('mvV'+u.dataset.v),B=qa('button',u);B.forEach(b=>b.onclick=()=>{if(!v.src)return;v.currentTime=+b.dataset.t+.05;v.play();v.scrollIntoView({block:'nearest'})});v.addEventListener('timeupdate',()=>{const n=B.filter(b=>+b.dataset.t<=v.currentTime).length-1;B.forEach((b,i)=>cur(b,i===n))})});
+function wire({c,d}){
+  const M=$('mvMem'),L=i=>qa(`.ch[data-v="${i}"] button`,d).map(b=>({t:+b.dataset.t,n:b.lastChild.textContent})),at=(l,n,z)=>(l.find(x=>x.n===n)||{t:z}).t;
+  M.innerHTML=c.html;
+  /* 基本の動画は「直す」の手前まで。続きは、Claudeの中だけで更新する動画を「必要なもの」から流す */
+  const A=L(0),B=L(1),G=L(2),to=at(A,'直す',1e9),fr=at(B,'必要なもの',0);
+  PL={kihon:player(M.querySelector('[data-m=kihon]'),[{i:0,from:0,to,head:'作って公開する',ch:A.filter(x=>x.t<to)},{i:1,from:fr,to:1e9,head:'更新する',say:'ここからは、更新のしかたです',ch:B.filter(x=>x.t>=fr)}]),goo:player(M.querySelector('[data-m=goo]'),[{i:2,from:0,to:1e9,ch:G}])};
+  qa('[data-f]',M).forEach(b=>b.onclick=()=>{const f=c.files[b.dataset.f],u=URL.createObjectURL(new Blob([MV.un(f.file)],{type:'text/markdown'})),l=document.createElement('a');l.href=u;l.download=f.name;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)});
+  qa('[data-p]',M).forEach(b=>b.onclick=()=>{show(b.dataset.p,1);if(b.dataset.to)$(b.dataset.to).scrollIntoView()});qa('.cb',M).forEach(b=>b.onclick=()=>copy(b));
   const r=$('mvRule'),t0=r.textContent,nm=$('mvNm'),nf=()=>{const n=nm.value.normalize('NFKC').trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\.pages\.dev.*$/,'');r.textContent=t0.replace('mihon-cafe',/^[a-z0-9-]+$/.test(n)?n:'mihon-cafe')};nm.value=mem.get('mv-name')||'';nf();nm.oninput=()=>{nf();mem.set('mv-name',nm.value)};
   const s0=$('mvSeo').textContent,ur=$('mvUr'),tg=$('mvTg'),sf=()=>{let u=ur.value.normalize('NFKC').trim().replace(/\/+$/,'');if(u&&!/^https?:\/\//.test(u))u='https://'+u;u=u||'https://mihon-cafe.com';$('mvSeo').textContent=s0.replace('https://mihon-cafe.com',()=>u).replace('（ここに、コピーした目印を貼り付けます）',x=>tg.value.trim()||x);$('mvSite').textContent='site:'+u.replace(/^https?:\/\//,'')};ur.value=mem.get('mv-url')||'';sf();ur.oninput=()=>{sf();mem.set('mv-url',ur.value)};tg.oninput=sf;}
-/* 「おまかせ公開」のタブ。中身とファイルは auto.json に鍵をかけて置き、ログイン後の文章（member.json の中身）を鍵にして開く。
-   member.json の文章を大きく変えたら、auto.json も作り直す。開けないときは、このタブだけ出ない */
-async function auto(h){
-  try{const r=await fetch('auto.json',{cache:'no-cache'});if(!r.ok)return;const a=await r.json(),d=new DOMParser().parseFromString(h,'text/html'),my=H;let raw;
-    for(const s of a.slots){try{const t=d.querySelector(s.q).textContent.replace(/\s+/g,''),b=await crypto.subtle.importKey('raw',MV.te.encode(t),'PBKDF2',false,['deriveKey']),k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:MV.un(a.salt),iterations:a.it},b,{name:'AES-GCM',length:256},false,['decrypt']);raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(s.iv)},k,MV.un(s.key));break}catch(x){}}
-    if(!raw||H!==my)return;const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']),c=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(a.iv)},k,MV.un(a.data))));
-    $('mvMem').querySelector('[data-p=kihon]').insertAdjacentHTML('afterend','<button type="button" data-p="auto">おまかせ公開</button>');$('p-kihon').insertAdjacentHTML('afterend','<div class="pn" id="p-auto" hidden>'+c.page+'</div>');
-    qa('[data-f]',$('p-auto')).forEach(b=>b.onclick=()=>{const f=c.files[b.dataset.f],u=URL.createObjectURL(new Blob([MV.un(f.file)],{type:'text/markdown'})),l=document.createElement('a');l.href=u;l.download=f.name;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)})
-  }catch(x){}}
 $('mvF').addEventListener('submit',async e=>{e.preventDefault();
   if(!window.crypto||!crypto.subtle){msg('この開き方では見られません。https:// で始まる住所から開いてください',1);return}
   $('mvGo').disabled=true;msg('確かめています');
-  try{const h=await open_($('mvId').value,$('mvPw').value);$('mvMem').innerHTML=h;for(const p of ['rei','koma','chk'])qa(`#p-${p},[data-p=${p}]`,$('mvMem')).forEach(n=>n.remove());await auto(h);wire();$('mvPw').value='';$('mvIn').hidden=true;$('mvPl').hidden=false;document.body.classList.add('in');msg('');$('mvH').focus({preventScroll:true});scrollTo(0,0);show('kihon')}
+  try{const h=await open_($('mvId').value,$('mvPw').value);wire(h);$('mvPw').value='';$('mvIn').hidden=true;$('mvPl').hidden=false;document.body.classList.add('in');msg('');$('mvH').focus({preventScroll:true});scrollTo(0,0);show('kihon')}
   catch(x){x===NG?msg('IDかパスワードが違います。大文字と小文字をお確かめください',1):msg('読み込めませんでした。時間をおいて、もう一度お試しください',1)}
   $('mvGo').disabled=false});
-$('mvOut').onclick=()=>{qa('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load()});urls.forEach(u=>u&&URL.revokeObjectURL(u));urls=[];busy=[];H=K=null;$('mvMem').textContent='';$('mvPl').hidden=true;$('mvIn').hidden=false;document.body.classList.remove('in');scrollTo(0,0);msg('ログアウトしました');$('mvId').focus({preventScroll:true})};
+$('mvOut').onclick=()=>{Object.values(PL).forEach(p=>p.end());PL={};urls.forEach(u=>u&&URL.revokeObjectURL(u));urls=[];jobs=[];prog=[];H=K=null;$('mvMem').textContent='';$('mvPl').hidden=true;$('mvIn').hidden=false;document.body.classList.remove('in');scrollTo(0,0);msg('ログアウトしました');$('mvId').focus({preventScroll:true})};
 }
 </script>
 </body></html>
