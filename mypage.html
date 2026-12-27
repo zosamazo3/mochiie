@@ -128,7 +128,7 @@ async function auto(h){
     for(const s of a.slots){try{const t=d.querySelector(s.q).textContent.replace(/\s+/g,''),b=await crypto.subtle.importKey('raw',MV.te.encode(t),'PBKDF2',false,['deriveKey']),k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:MV.un(a.salt),iterations:a.it},b,{name:'AES-GCM',length:256},false,['decrypt']);raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(s.iv)},k,MV.un(s.key));break}catch(x){}}
     if(!raw||H!==my)return;const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']),c=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:MV.un(a.iv)},k,MV.un(a.data))));
     $('mvMem').querySelector('[data-p=kihon]').insertAdjacentHTML('afterend','<button type="button" data-p="auto">おまかせ公開</button>');$('p-kihon').insertAdjacentHTML('afterend','<div class="pn" id="p-auto" hidden>'+c.page+'</div>');
-    $('mvDl').onclick=()=>{const u=URL.createObjectURL(new Blob([MV.un(c.file)],{type:'text/markdown'})),l=document.createElement('a');l.href=u;l.download=c.name;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
+    qa('[data-f]',$('p-auto')).forEach(b=>b.onclick=()=>{const f=c.files[b.dataset.f],u=URL.createObjectURL(new Blob([MV.un(f.file)],{type:'text/markdown'})),l=document.createElement('a');l.href=u;l.download=f.name;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)})
   }catch(x){}}
 $('mvF').addEventListener('submit',async e=>{e.preventDefault();
   if(!window.crypto||!crypto.subtle){msg('この開き方では見られません。https:// で始まる住所から開いてください',1);return}
